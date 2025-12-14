@@ -1,21 +1,17 @@
 """
 Cloud Relay Server - WebSocket Relay Sunucusu
 Render.com icin optimize edilmis versiyon
-
-Deploy icin:
-1. Bu dosyayi GitHub'a yukle
-2. Render.com'da yeni Web Service olustur
-3. Build Command: pip install websockets
-4. Start Command: python relay_server.py
 """
 
 import asyncio
 import websockets
+from websockets.http import Headers
 import json
 import random
 import string
 import os
 from datetime import datetime
+from http import HTTPStatus
 
 # Port - Render.com icin
 PORT = int(os.environ.get("PORT", 10000))
@@ -41,14 +37,13 @@ class RelayServer:
     async def register(self, ws):
         client_id = self.generate_id()
         self.clients[client_id] = ws
-        self.log(f"+ Client: {client_id}")
+        self.log(f"+ Client: {client_id} (Total: {len(self.clients)})")
         return client_id
 
     async def unregister(self, client_id):
         if client_id in self.clients:
             del self.clients[client_id]
 
-        # Sessionlari temizle
         to_remove = []
         for sid, s in self.sessions.items():
             if s["host_id"] == client_id or s["viewer_id"] == client_id:
@@ -66,7 +61,7 @@ class RelayServer:
         if client_id in self.pending_requests:
             del self.pending_requests[client_id]
 
-        self.log(f"- Client: {client_id}")
+        self.log(f"- Client: {client_id} (Total: {len(self.clients)})")
 
     async def handle_message(self, ws, message, client_id):
         try:
@@ -172,6 +167,12 @@ class RelayServer:
         finally:
             await self.unregister(client_id)
 
+    async def health_check(self, path, request_headers):
+        """HTTP health check icin - Render.com bunu kullanir"""
+        if path == "/health" or path == "/":
+            return HTTPStatus.OK, [("Content-Type", "text/plain")], b"OK"
+        return None
+
     async def start(self):
         print("=" * 50)
         print("  Remote Desktop Relay Server")
@@ -185,8 +186,10 @@ class RelayServer:
             ping_interval=30,
             ping_timeout=60,
             max_size=50 * 1024 * 1024,
-            compression=None
+            compression=None,
+            process_request=self.health_check
         ):
+            self.log("Server started!")
             await asyncio.Future()
 
 if __name__ == "__main__":
